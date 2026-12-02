@@ -7,21 +7,24 @@ individual entries to find large contributions.
 ## What you get
 
 - An overall context usage meter when BB exposes provider-reported or estimated usage.
+- A Current context view for the measured Codex call, with input, output, estimated input categories and any difference from the measured input.
 - Recorded-text estimates grouped by category, with filters and expandable previews.
 - A Loaded skills view for qualifying skill reads observed in recorded tool results.
 - A separate Available skills inventory with descriptions and plugin ownership.
 - Optional Codex session-log detail for recorded instructions, skill catalogue entries and dynamic tool definitions.
 - Coverage notices explaining missing data, context boundaries and inspection limits.
 
-Open a thread's right panel and choose **New tab → Context Health**. The panel
-refreshes every 30 seconds while visible, with manual refresh available.
+Open a thread's right panel and choose **New tab → Context Health**. Use Refresh
+to read the latest measurement. Saved log views also refresh while visible.
 
 ## Understand the coverage
 
 The shared view uses BB's normalised event data across Codex, Claude Code, Pi
-and ACP providers. Detail depends on what each provider exposes. Recorded-text
-estimates use four Unicode characters per token, rounded up per entry; they
-do not reconstruct the full model context or add up to the usage meter.
+and ACP providers. Detail depends on what each provider exposes. The bundled
+`o200k_base` tokenizer estimates recorded text locally. On Codex, the plugin
+matches the main thread’s usage counters to a single response and counts
+identifiable input before that response. With no matching input, the panel
+shows the available usage counters.
 
 The shared view reads up to 1,000 relevant events after the latest context
 clear or compaction, in pages of 100. Breakdowns and skill inventory are limited

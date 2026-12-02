@@ -6,6 +6,12 @@ All notable changes to Context Health are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Inspect the input and output behind the current Codex meter, including
+  local estimates of input categories and any unattributed input.
+- Read Zstandard-compressed Codex session logs on compatible hosts.
+
 ## 0.1.2 - 2026-09-29
 
 ### Added
