@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
-import { definePluginApp, useRpc } from '@get-bb/plugin-sdk/app';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { definePluginApp, experimental_useAppPanel, useRpc } from '@get-bb/plugin-sdk/app';
 import type { rpcContract } from './contract';
+import { bindContextRing, contextHealthTab, openContextHealthTab } from './circle';
 import type { z } from 'zod';
 import './app.css';
 
 type Report = z.infer<typeof rpcContract.inspect.output>;
+type DataSource = 'shared' | 'codex';
+export const defaultSource: DataSource = 'shared';
 const number = (n: number) => n.toLocaleString();
 
 export function ContextHealth({ threadId }: { threadId: string }) {
   const rpc = useRpc<typeof rpcContract>();
-  const [source, setSource] = useState<'shared' | 'codex'>('shared');
+  const [source, setSource] = useState<DataSource>(defaultSource);
   const [view, setView] = useState<'content' | 'skills' | 'loaded'>('content');
   const [skillQuery, setSkillQuery] = useState('');
   const [report, setReport] = useState<Report | null>(null);
@@ -22,8 +25,24 @@ export function ContextHealth({ threadId }: { threadId: string }) {
   const [entryLimit, setEntryLimit] = useState(25);
   const [category, setCategory] = useState<string | null>(null);
   useEffect(() => {
-    setReport(null); setProvider(null); setError(null); setCategory(null); setQuery(''); setSource('shared'); setSkillQuery(''); setView('content');
+    setReport(null); setProvider(null); setError(null); setCategory(null); setQuery(''); setSource(defaultSource); setSkillQuery(''); setView('content');
   }, [threadId]);
+  useEffect(() => {
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent<{ threadId?: string }>).detail?.threadId !== threadId) return;
+      if (source !== defaultSource) {
+        setSource(defaultSource);
+        setCategory(null);
+        setQuery('');
+        setReport(null);
+        setProvider(null);
+        setError(null);
+      }
+      setRevision(value => value + 1);
+    };
+    document.addEventListener('context-health:refresh', refresh);
+    return () => document.removeEventListener('context-health:refresh', refresh);
+  }, [threadId, source]);
   useEffect(() => {
     let disposed = false, pending = false;
     async function refresh() {
@@ -142,6 +161,29 @@ export function ContextHealth({ threadId }: { threadId: string }) {
     </>}
   </section>;
 }
+
+function ContextRingLauncher({ threadId }: { threadId: string }) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const panel = experimental_useAppPanel();
+  useEffect(() => {
+    if (!marker.current) return;
+    const document = marker.current.ownerDocument;
+    return bindContextRing(marker.current, () => {
+      return openContextHealthTab(panel.getTabs().tabs, () => panel.openTab({ tab: contextHealthTab }), document, threadId);
+    });
+  }, [panel, threadId]);
+  return <span ref={marker} hidden aria-hidden="true" />;
+}
+
 export default definePluginApp(app => {
-  app.slots.threadPanelAction({ id: 'context-health', title: 'Context Health', component: ContextHealth });
+  app.slots.experimental_tab({
+    ...contextHealthTab,
+    title: 'Context Health',
+    icon: 'Brain',
+    component: ContextHealth,
+  });
+  app.slots.experimental_threadHeaderRow({
+    id: 'context-health-ring-launcher',
+    component: ContextRingLauncher,
+  });
 });

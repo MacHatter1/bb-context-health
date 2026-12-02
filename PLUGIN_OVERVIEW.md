@@ -13,8 +13,9 @@ individual entries to find large contributions.
 - Optional Codex session-log detail for recorded instructions, skill catalogue entries and dynamic tool definitions.
 - Coverage notices explaining missing data, context boundaries and inspection limits.
 
-Open a thread's right panel and choose **New tab → Context Health**. The panel
-refreshes every 30 seconds while visible, with manual refresh available.
+Click the thread's context-window ring to open the **Context Health** tab in the
+right panel. **New tab → Context Health** remains available as a fallback. The
+panel refreshes every 30 seconds while visible, with manual refresh available.
 
 ## Understand the coverage
 
@@ -34,7 +35,7 @@ recorded-text totals. Missing usage is shown as Unavailable.
 
 ## Requirements and privacy
 
-Requires BB 0.42+ and a compatible Plugin SDK runtime of 0.4.48+. Optional
+Requires BB 0.50.1+ and Plugin SDK runtime 0.6.157+. Optional
 Codex detail requires the matching session log on the thread's environment
 host. You can override the Codex home directory in plugin settings.
 

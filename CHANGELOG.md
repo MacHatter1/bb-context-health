@@ -6,6 +6,16 @@ All notable changes to Context Health are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Open Context Health in the right panel from the thread context-window ring.
+- Refresh an already-open thread tab when the ring is clicked again.
+- Keep the panel's New tab entry as a direct fallback.
+
+### Changed
+
+- Require BB 0.50.1+ and Plugin SDK 0.6.157+ for native panel-tab opening.
+
 ## 0.1.2 - 2026-09-29
 
 ### Added

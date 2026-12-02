@@ -7,7 +7,11 @@ import { JSDOM } from 'jsdom';
 import type { CapturedPluginApp, renderSlot } from '@get-bb/plugin-sdk/testing/app';
 import type { fireEvent } from '@testing-library/react';
 import type { rpcContract } from '../src/contract.ts';
-import type { PluginThreadPanelProps } from '@get-bb/plugin-sdk/app';
+import type { ExperimentalThreadActionTabProps } from '@get-bb/plugin-sdk/app';
+import { requestContextHealthRefresh } from '../src/circle.ts';
+
+type ThreadActionTab = Extract<CapturedPluginApp['tabs'][number], { availability: 'action'; context: { kind: 'thread' } }>;
+const contextHealthAction = (app: CapturedPluginApp) => app.tabs.find(tab => tab.id === 'context-health') as ThreadActionTab;
 
 async function withAppTest(run: (app: CapturedPluginApp, render: typeof renderSlot, fire: typeof fireEvent) => Promise<void>) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost', pretendToBeVisual: true });
@@ -18,7 +22,10 @@ async function withAppTest(run: (app: CapturedPluginApp, render: typeof renderSl
   try {
     const { fireEvent } = await import('@testing-library/react');
     const { loadPluginApp, renderSlot } = await import('@get-bb/plugin-sdk/testing/app');
-    const source = (await readFile(new URL('../src/app.tsx', import.meta.url), 'utf8')).replace("import './app.css';", '');
+    const circleModule = pathToFileURL(fileURLToPath(new URL('../src/circle.ts', import.meta.url))).href;
+    const source = (await readFile(new URL('../src/app.tsx', import.meta.url), 'utf8'))
+      .replace("import './app.css';", '')
+      .replace("from './circle';", `from '${circleModule}';`);
     await writeFile(`${temporary}/app.mjs`, ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText);
     const app = await loadPluginApp(() => import(pathToFileURL(`${temporary}/app.mjs`).href));
     await run(app, renderSlot, fireEvent);
@@ -34,7 +41,9 @@ async function withAppTest(run: (app: CapturedPluginApp, render: typeof renderSl
 
 test('panel filters, sorts and pages entries, and renders skill inventory', async () => {
   await withAppTest(async (app, renderSlot, fireEvent) => {
-    const slot = renderSlot(app.threadPanelActions[0]!, { threadId: 'thr_test', params: null }, {
+    assert.equal(app.tabs.find(tab => tab.id === 'context-health')?.availability, 'action');
+    assert.equal(app.threadHeaderRows.find(row => row.id === 'context-health-ring-launcher')?.id, 'context-health-ring-launcher');
+    const slot = renderSlot(contextHealthAction(app), { threadId: 'thr_test', environment: null, params: null }, {
       rpc: { inspect: () => ({ provider: 'codex', updatedAt: Date.now(), usage: null, entries: Array.from({length: 27}, (_, i) => ({id:String(i),category:i % 2 ? 'Messages' : 'Tool results',title:`Entry ${String(i).padStart(2, '0')}`,characters:4 * (i + 1),tokens:i + 1,preview:i === 10 ? 'Unique preview text' : 'Recorded body'})), skills:[{id:'skill',name:'debugging',description:'Find bugs',filePath:'/skills/debugging',scope:'plugin',pluginId:'test'}], notices:[], source:'BB normalized thread events', compacted:false }) },
     });
     try {
@@ -86,7 +95,7 @@ const snapshot = (source: string) => ({
 test('a failed source switch keeps the selector available and can recover to shared activity', async () => {
   await withAppTest(async (app, renderSlot, fireEvent) => {
     const sources: Array<string | undefined> = [];
-    const slot = renderSlot<PluginThreadPanelProps, typeof rpcContract>(app.threadPanelActions[0]!, { threadId: 'thr_test', params: null }, {
+    const slot = renderSlot<ExperimentalThreadActionTabProps, typeof rpcContract>(contextHealthAction(app), { threadId: 'thr_test', environment: null, params: null }, {
       rpc: { inspect: ({ source }) => {
         sources.push(source);
         if (source === 'codex') throw new Error('Inspection RPC failed');
@@ -112,7 +121,7 @@ test('source selection works during loading and ignores a late response from the
     const { act } = await import('@testing-library/react');
     let release!: (report: ReturnType<typeof snapshot>) => void;
     const detail = new Promise<ReturnType<typeof snapshot>>(resolve => { release = resolve; });
-    const slot = renderSlot<PluginThreadPanelProps, typeof rpcContract>(app.threadPanelActions[0]!, { threadId: 'thr_test', params: null }, {
+    const slot = renderSlot<ExperimentalThreadActionTabProps, typeof rpcContract>(contextHealthAction(app), { threadId: 'thr_test', environment: null, params: null }, {
       rpc: { inspect: ({ source }) => source === 'codex' ? detail : snapshot('Shared') },
     });
     try {
@@ -124,6 +133,59 @@ test('source selection works during loading and ignores a late response from the
       await act(async () => { release(snapshot('Late detail')); await detail; });
       assert.equal(slot.queryByText('Late detail entry', { selector: 'strong' }), null);
       assert.equal((slot.getByLabelText('Context data source') as HTMLSelectElement).value, 'shared');
+    } finally { slot.lifecycle.unmount(); }
+  });
+});
+
+test('reopening the Context Health tab refreshes the current thread', async () => {
+  await withAppTest(async (app, renderSlot) => {
+    let reads = 0;
+    const tab = contextHealthAction(app);
+    const slot = renderSlot<ExperimentalThreadActionTabProps, typeof rpcContract>(
+      tab,
+      { threadId: 'thr_test', environment: null, params: null },
+      { rpc: { inspect: () => { reads++; return snapshot('Shared'); } } },
+    );
+    try {
+      await slot.findByText('Shared entry', { selector: 'strong' });
+      assert.equal(reads, 1);
+      const { act } = await import('@testing-library/react');
+      await act(async () => {
+        requestContextHealthRefresh(document, 'thr_other');
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      assert.equal(reads, 1);
+      await act(async () => {
+        requestContextHealthRefresh(document, 'thr_test');
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      assert.equal(reads, 2);
+    } finally { slot.lifecycle.unmount(); }
+  });
+});
+
+test('reopening the tab restores the default data source before refreshing', async () => {
+  await withAppTest(async (app, renderSlot, fireEvent) => {
+    const sources: string[] = [];
+    const slot = renderSlot<ExperimentalThreadActionTabProps, typeof rpcContract>(
+      contextHealthAction(app),
+      { threadId: 'thr_test', environment: null, params: null },
+      { rpc: { inspect: ({ source }) => { const selected = source ?? 'shared'; sources.push(selected); return snapshot(selected === 'codex' ? 'Codex' : 'Shared'); } } },
+    );
+    try {
+      const picker = await slot.findByLabelText('Context data source');
+      fireEvent.change(picker, { target: { value: 'codex' } });
+      await slot.findByText('Codex entry', { selector: 'strong' });
+      assert.equal((slot.getByLabelText('Context data source') as HTMLSelectElement).value, 'codex');
+
+      const { act } = await import('@testing-library/react');
+      await act(async () => {
+        requestContextHealthRefresh(document, 'thr_test');
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      await slot.findByText('Shared entry', { selector: 'strong' });
+      assert.equal((slot.getByLabelText('Context data source') as HTMLSelectElement).value, 'shared');
+      assert.deepEqual(sources, ['shared', 'codex', 'shared']);
     } finally { slot.lifecycle.unmount(); }
   });
 });

@@ -10,8 +10,8 @@ Explore recorded messages, tool output and skills in a BB thread panel.<br>
 Find large contributions, inspect previews and understand the coverage.
 
 ![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)
-![bb ≥ 0.42](https://img.shields.io/badge/bb-%E2%89%A5%200.42-69cfbc)
-![Plugin SDK ≥ 0.4.48](https://img.shields.io/badge/plugin%20sdk-%E2%89%A5%200.4.48-0f766e)
+![bb ≥ 0.50.1](https://img.shields.io/badge/bb-%E2%89%A5%200.50.1-69cfbc)
+![Plugin SDK ≥ 0.6.157](https://img.shields.io/badge/plugin%20sdk-%E2%89%A5%200.6.157-0f766e)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 
 [Features](#features) · [Install](#install) · [How it works](#how-it-works) · [Privacy](#privacy) · [Settings](#settings) · [Development](#development)
@@ -116,7 +116,10 @@ instructions, skill catalogue entries and dynamic tool definitions.
 bb plugin install git:https://github.com/MacHatter1/bb-context-health --yes
 ```
 
-Open a thread's right panel, then choose **New tab → Context Health**.
+Click the thread's context-window ring to open the **Context Health** tab in the
+right panel. Click the ring again to return to that tab and refresh it.
+Shift-click the ring for BB’s built-in usage details. You can also open the
+inspector from **New tab → Context Health**.
 
 <details>
 <summary><b>Install from a local clone</b></summary>
@@ -133,7 +136,7 @@ bb plugin install "path:$PWD" --yes
 
 **Requirements**
 
-- BB **0.42+**, with a compatible Plugin SDK runtime **0.4.48+**.
+- BB **0.50.1+**, with Plugin SDK runtime **0.6.157+**.
 - Node.js and npm for source development. Tests use Node's `--experimental-strip-types`.
 - Access to the matching session log on the thread host for optional Codex detail.
 
@@ -141,7 +144,8 @@ bb plugin install "path:$PWD" --yes
 
 | Where | What |
 | --- | --- |
-| **Thread right panel → New tab → Context Health** | Inspect usage, recorded content, loaded skills and available skills |
+| **Thread context-window ring** | Open Context Health in the right panel |
+| **Thread right panel → New tab → Context Health** | Open the panel directly when the ring action is unavailable |
 | **Data source** on Codex threads | Switch between BB recorded activity and Codex session detail |
 | **Settings → Installed plugins → Context Health** | Override the Codex home directory on the thread host |
 
@@ -310,9 +314,9 @@ CHANGELOG.md        Release history
 JSON-safe RPC results, bounded pagination and log inspection, and panel
 filtering, sorting and paging with the SDK test harness and JSDOM.
 
-The development SDK uses `^0.4.48`, allowing updates within the 0.4 series;
-`package-lock.json` records the version used for reproducible installs. The
-runtime compatibility floor remains `>=0.4.48`. React is provided by BB at
+The development SDK uses `^0.6.157`; `package-lock.json` records the version
+used for reproducible installs. The runtime compatibility floor is BB
+`>=0.50.1` and Plugin SDK `>=0.6.157`. React is provided by BB at
 runtime; Zod validates RPC data and YAML parses skill frontmatter. Keep
 generated `dist/` bundles,
 local `output/` previews and workspace state out of Git.
