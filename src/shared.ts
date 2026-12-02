@@ -1,6 +1,6 @@
 import type { BbPluginApi } from '@get-bb/plugin-sdk';
 import type { Breakdown, Entry } from './contract.ts';
-import { estimateTokens, PREVIEW_LIMIT, MAX_ENTRIES, loadedSkillEvidence } from './analyze.ts';
+import { countLocalTokens, PREVIEW_LIMIT, MAX_ENTRIES, loadedSkillEvidence, summarizeLocalTokens } from './analyze.ts';
 
 type Event = Awaited<ReturnType<BbPluginApi['sdk']['threads']['events']['list']>>[number];
 export type Skill = Awaited<ReturnType<BbPluginApi['sdk']['skills']['list']>>['skills'][number];
@@ -18,7 +18,7 @@ export function analyzeEvents(events: Event[], boundary: number, compacted: bool
   }
   const add = (id: string, category: string, title: string, body: string) => {
     if (!body) return;
-    entries.push({ id, category, title: title.slice(0, 160), characters: Array.from(body).length, tokens: estimateTokens(body), preview: body.slice(0, PREVIEW_LIMIT) });
+    entries.push({ id, category, title: title.slice(0, 160), characters: Array.from(body).length, tokens: countLocalTokens(body), preview: body.slice(0, PREVIEW_LIMIT) });
   };
   for (const event of current) {
     if (event.type === 'client/turn/requested') {
@@ -67,14 +67,14 @@ export function analyzeEvents(events: Event[], boundary: number, compacted: bool
     }
   }
   return {
-    entries: entries.sort((a,b) => b.tokens - a.tokens).slice(0, MAX_ENTRIES), source: 'BB normalized thread events', compacted,
+    entries: entries.sort((a,b) => b.tokens - a.tokens).slice(0, MAX_ENTRIES), localTokens: summarizeLocalTokens(entries), source: 'BB normalized thread events', compacted,
     notices: [
-      'All providers use the same BB event data and estimate: four Unicode characters per token. Recorded activity is not a reconstruction of retained model context and does not sum to the usage meter.',
-      'Only completed, top-level items and accepted user text are counted. Hidden prompts, native tool definitions, attachment contents and provider-side truncation are not fully exposed by this SDK.',
+      'Recorded text is tokenized locally with o200k_base, entry by entry. The total is the sum of those entries, without model message framing, and is not a reconstruction of the full request.',
+      'o200k_base is the OpenAI GPT encoding. Other model families may tokenize the same text differently. Hidden prompts, native tool definitions, attachments and provider-side truncation are not fully exposed by this SDK.',
       'Available skills are a current inventory, not proof of injection or loading. Their sizes are excluded from the recorded-content totals.',
       ...(boundary ? [`Showing activity after context boundary ${boundary}. Earlier content is excluded; retained compaction summaries may be unavailable.`] : []),
-      ...(truncated ? ['Some tool results were truncated by BB; estimates cover only the retained text.'] : []),
-      ...(skipped ? [`${skipped} items had no supported text payload and were excluded from estimates.`] : []),
+      ...(truncated ? ['Some tool results were truncated by BB; local counts cover only the retained text.'] : []),
+      ...(skipped ? [`${skipped} items had no supported text payload and were excluded from local counts.`] : []),
       ...(entries.length > MAX_ENTRIES ? ['Only the 1,500 largest entries are shown.'] : []),
     ],
   };

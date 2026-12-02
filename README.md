@@ -38,6 +38,7 @@ the recorded text and distinguish observed skill reads from the available invent
 | At a glance | You get |
 | --- | --- |
 | Overall usage | BB's provider-reported or estimated usage, when available |
+| Current Codex request | Measured input and output for the call behind the BB meter, with local estimates of its input categories |
 | Large contributions | Category bars and entries sorted by estimated text size |
 | Skill evidence | Separate views for observed reads and available skills |
 | Coverage | Notices explaining context boundaries and inspection limits |
@@ -142,7 +143,7 @@ bb plugin install "path:$PWD" --yes
 | Where | What |
 | --- | --- |
 | **Thread right panel → New tab → Context Health** | Inspect usage, recorded content, loaded skills and available skills |
-| **Data source** on Codex threads | Switch between BB recorded activity and Codex session detail |
+| **Data source** on Codex threads | Inspect the current request, the BB activity log or the Codex session log |
 | **Settings → Installed plugins → Context Health** | Override the Codex home directory on the thread host |
 
 Select a category or search to filter entries. Expand an entry for its preview.
@@ -156,6 +157,8 @@ flowchart TD
     RPC --> Timeline[BB thread and timeline]
     Timeline --> Usage[Overall usage when available]
     RPC --> Choice{Selected data source}
+    Choice -->|Current context| Call[Match main-thread usage events to the local Codex request]
+    Call --> Estimates
     Choice -->|BB recorded activity| Events[Completed events after the latest context boundary]
     Choice -->|Codex session detail| Host[Matching session log on the thread host]
     Events --> Estimates[Recorded-text estimates and observed skill reads]
@@ -166,9 +169,15 @@ flowchart TD
     Inventory --> Result
 ```
 
-- **Two kinds of numbers.** The meter comes from BB. Entry sizes estimate
-  recorded text at four Unicode characters per token, rounded up per entry.
-  Category percentages describe that recorded text, not the model's capacity.
+- **Current context.** Input and output come from the main-thread Codex call
+  behind BB’s saved meter. The plugin matches its counters, including cumulative
+  usage, to the local session and estimates categories from the input before
+  that response. Cached input is included in input, and reasoning output in
+  output. The panel shows the difference between measured input and identifiable
+  text. A missing or ambiguous match leaves only the available counters.
+- **Text estimates.** Saved entries are tokenized locally with the bundled
+  `o200k_base` vocabulary. Images, opaque compaction summaries and request
+  formatting can affect the difference. Other models may tokenize text differently.
 - **Context boundaries.** The shared view excludes activity before the latest
   context clear or compaction. Codex detail uses recorded replacement history
   or a summary after compaction.
@@ -177,8 +186,8 @@ flowchart TD
   Its estimate is already counted under tool results.
 - **Current inventory.** Available skills is filtered for the thread's provider.
   Availability does not prove that a skill was loaded.
-- **Automatic refresh.** The panel refreshes every 30 seconds while visible,
-  and when it becomes visible again. You can also refresh manually.
+- **Refresh.** Open Current context or choose Refresh for a new measurement.
+  Saved log views also refresh every 30 seconds while visible.
 
 <details>
 <summary><b>Provider support, estimates and inspection limits</b></summary>
@@ -190,13 +199,14 @@ providers. Detail depends on the text each provider exposes.
 | --- | --- | --- |
 | Recorded activity | Supported normalised items | Supported normalised items |
 | Overall usage | When exposed by BB | When exposed by BB |
+| Measured input/output and input categories | When matching events and session history are available | — |
 | Observed skill reads | Tool results and optional session logs | Tool results with qualifying evidence |
 | Available skill inventory | Filtered for the provider | Filtered for the provider |
 | Local session-log inspection | Optional | Not implemented |
 
-Missing usage is displayed as **Unavailable**. Category totals do not add up to
-the meter: hidden prompts, attachment contents, encrypted reasoning and
-provider-side truncation are not fully measurable.
+The panel reports when BB has no measurement. Hidden prompts, attachments,
+encrypted reasoning and provider-side truncation affect how much of the
+measured input the local categories can explain.
 
 The shared view counts completed top-level items and accepted user text.
 Recorded activity can include messages, commands, tool calls and results, web
@@ -210,7 +220,8 @@ instructions and tool definitions when present in the log.
 | Preview length | 1,200 JavaScript string code units per entry |
 | Available skills | 1,500 |
 | Codex log size | 64 MiB |
-| Codex session discovery | 5,000 directories |
+| Codex session discovery | Date-indexed lookup, then up to 5,000 directories and 5,000 archived files |
+| Codex log formats | JSONL and Zstandard-compressed JSONL on hosts with Node.js Zstandard support |
 
 Older entries and skill-read evidence may be omitted. An empty Loaded skills
 view means no qualifying evidence was found in the inspection window;

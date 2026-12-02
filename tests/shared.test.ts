@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BbPluginApi } from '@get-bb/plugin-sdk';
 import { analyzeEvents, readSharedContext, relevantSkills } from '../src/shared.ts';
+import { countLocalTokens } from '../src/analyze.ts';
 type Event = Awaited<ReturnType<BbPluginApi['sdk']['threads']['events']['list']>>[number];
 type Item = Extract<Event, { type: 'item/completed' }>['data']['item'];
 function completed(seq: number, item: Item, turnId = 'turn-1'): Event {
@@ -13,7 +14,20 @@ test('common normalized items work identically for Codex, Claude, Pi and ACP ses
     const result = analyzeEvents(items.map(e => ({ ...e, data: { ...e.data, providerThreadId } })) as Event[], 0, false);
     assert.deepEqual(result.entries.map(e => e.category).sort(), ['Assistant messages', 'Tool calls', 'Tool results']);
     assert.equal(result.entries.find(e => e.category === 'Tool results')?.characters, 4);
+    assert.equal(result.localTokens.algorithm, 'o200k_base');
+    assert.equal(result.localTokens.tokens, result.entries.reduce((sum, entry) => sum + entry.tokens, 0));
   }
+});
+test('local token summary keeps user and assistant contributions separate', () => {
+  const result = analyzeEvents([
+    completed(1, { id: 'user', type: 'userMessage', content: [{ type: 'text', text: 'Hello, world!' }] }),
+    completed(2, { id: 'assistant', type: 'agentMessage', text: 'Привет, мир!' }),
+  ], 0, false);
+  assert.deepEqual(result.localTokens.categories.map(category => [category.category, category.tokens]), [
+    ['Assistant messages', countLocalTokens('Привет, мир!')],
+    ['User messages', countLocalTokens('Hello, world!')],
+  ]);
+  assert.equal(result.localTokens.tokens, countLocalTokens('Hello, world!') + countLocalTokens('Привет, мир!'));
 });
 test('deduplicates item completion, scopes IDs to turns, excludes child output and old epochs', () => {
   const result = analyzeEvents([

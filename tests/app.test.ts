@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { JSDOM } from 'jsdom';
 import type { CapturedPluginApp, renderSlot } from '@get-bb/plugin-sdk/testing/app';
 import type { fireEvent } from '@testing-library/react';
-import type { rpcContract } from '../src/contract.ts';
+import { rpcContract } from '../src/contract.ts';
 import type { PluginThreadPanelProps } from '@get-bb/plugin-sdk/app';
 
 async function withAppTest(run: (app: CapturedPluginApp, render: typeof renderSlot, fire: typeof fireEvent) => Promise<void>) {
@@ -32,12 +32,54 @@ async function withAppTest(run: (app: CapturedPluginApp, render: typeof renderSl
   }
 }
 
-test('panel filters, sorts and pages entries, and renders skill inventory', async () => {
+const tokenSummary = (entries: Array<{ category: string; tokens: number }>) => {
+  const groups = new Map<string, { tokens: number; entries: number }>();
+  for (const entry of entries) {
+    const group = groups.get(entry.category) ?? { tokens: 0, entries: 0 };
+    group.tokens += entry.tokens;
+    group.entries++;
+    groups.set(entry.category, group);
+  }
+  return {
+    algorithm: 'o200k_base' as const, tokens: entries.reduce((sum, entry) => sum + entry.tokens, 0),
+    characters: 0, entries: entries.length,
+    categories: [...groups].map(([category, totals]) => ({ category, ...totals, characters: 0 })),
+  };
+};
+
+const currentContext = () => ({
+  provider: 'codex', updatedAt: Date.now(),
+  usage: { usedTokens: 100, modelContextWindow: 1000, estimated: false },
+  callSnapshot: {
+    usage: { totalTokens: 100, inputTokens: 90, outputTokens: 10, modelContextWindow: 1000, cachedInputTokens: 80, reasoningOutputTokens: 4 },
+    categories: [{ category: 'Tool results', tokens: 70 }, { category: 'User messages', tokens: 10 }],
+  },
+  localTokens: tokenSummary([]), entries: [], skills: [], notices: [], source: null, compacted: false,
+});
+
+test('current call shows exact usage while saved-log search and skills remain available', async () => {
   await withAppTest(async (app, renderSlot, fireEvent) => {
-    const slot = renderSlot(app.threadPanelActions[0]!, { threadId: 'thr_test', params: null }, {
-      rpc: { inspect: () => ({ provider: 'codex', updatedAt: Date.now(), usage: null, entries: Array.from({length: 27}, (_, i) => ({id:String(i),category:i % 2 ? 'Messages' : 'Tool results',title:`Entry ${String(i).padStart(2, '0')}`,characters:4 * (i + 1),tokens:i + 1,preview:i === 10 ? 'Unique preview text' : 'Recorded body'})), skills:[{id:'skill',name:'debugging',description:'Find bugs',filePath:'/skills/debugging',scope:'plugin',pluginId:'test'}], notices:[], source:'BB normalized thread events', compacted:false }) },
+    const savedEntries = Array.from({length: 27}, (_, i) => ({
+      id: String(i), category: i % 2 ? 'Messages' : 'Tool results',
+      title: `Entry ${String(i).padStart(2, '0')}`, characters: 4 * (i + 1),
+      tokens: i + 1, preview: i === 10 ? 'Unique preview text' : 'Recorded body',
+    }));
+    const archive = {
+      provider: 'codex', updatedAt: Date.now(), usage: null, localTokens: tokenSummary(savedEntries),
+      entries: savedEntries,
+      skills: [{ id: 'skill', name: 'debugging', description: 'Find bugs', filePath: '/skills/debugging', scope: 'plugin', pluginId: 'test' }],
+      notices: [], source: 'BB normalized thread events', compacted: false,
+    };
+    const slot = renderSlot<PluginThreadPanelProps, typeof rpcContract>(app.threadPanelActions[0]!, { threadId: 'thr_test', params: null }, {
+      rpc: { inspect: input => rpcContract.inspect.input.parse(input).source === 'window' ? currentContext() : archive },
     });
     try {
+      assert.ok(await slot.findByLabelText('Context window'));
+      assert.equal((slot.getByLabelText('Context data source') as HTMLSelectElement).value, 'window');
+      assert.deepEqual([...slot.container.querySelectorAll('.ch-window-stats strong')].map(node => node.textContent), ['90', '10']);
+      assert.ok(await slot.findByText('Unmatched input (estimate)'));
+      assert.equal(slot.container.querySelector('.ch-unattributed .ch-category-line > span')?.textContent, '10');
+      fireEvent.change(slot.getByLabelText('Context data source'), { target: { value: 'shared' } });
       assert.ok(await slot.findByRole('heading', { name: 'Recorded content' }));
       const entries = await slot.findByRole('region', { name: 'Context entries' });
       const rows = () => entries.querySelectorAll('details');
@@ -73,13 +115,14 @@ test('panel filters, sorts and pages entries, and renders skill inventory', asyn
       fireEvent.change(await slot.findByLabelText('Search available skills'), { target: { value: 'no-such-skill' } });
       assert.ok(await slot.findByText('No skills match this search.'));
       assert.ok(await slot.findByLabelText('Context data source'));
-      assert.ok(await slot.findByText('Unavailable'));
+      assert.equal(slot.container.querySelector('.ch-window-total')?.textContent?.replace(/\D/g, ''), '1001000');
     } finally { slot.lifecycle.unmount(); }
   });
 });
 
 const snapshot = (source: string) => ({
-  provider: 'codex', updatedAt: Date.now(), usage: null, skills: [], notices: [], source, compacted: false,
+  provider: 'codex', updatedAt: Date.now(), usage: null, localTokens: tokenSummary([{ category: 'User messages', tokens: 1 }]),
+  skills: [], notices: [], source, compacted: false,
   entries: [{ id: source, category: 'User messages', title: `${source} entry`, characters: 4, tokens: 1, preview: 'Body' }],
 });
 
@@ -90,7 +133,7 @@ test('a failed source switch keeps the selector available and can recover to sha
       rpc: { inspect: ({ source }) => {
         sources.push(source);
         if (source === 'codex') throw new Error('Inspection RPC failed');
-        return snapshot('Shared');
+        return source === 'window' ? currentContext() : snapshot('Shared');
       } },
     });
     try {
@@ -102,7 +145,7 @@ test('a failed source switch keeps the selector available and can recover to sha
       fireEvent.change(slot.getByLabelText('Context data source'), { target: { value: 'shared' } });
       assert.ok(await slot.findByRole('heading', { name: 'Recorded content' }));
       assert.equal(slot.queryByRole('alert'), null);
-      assert.deepEqual(sources, ['shared', 'codex', 'shared']);
+      assert.deepEqual(sources, ['window', 'codex', 'shared']);
     } finally { slot.lifecycle.unmount(); }
   });
 });
@@ -113,12 +156,12 @@ test('source selection works during loading and ignores a late response from the
     let release!: (report: ReturnType<typeof snapshot>) => void;
     const detail = new Promise<ReturnType<typeof snapshot>>(resolve => { release = resolve; });
     const slot = renderSlot<PluginThreadPanelProps, typeof rpcContract>(app.threadPanelActions[0]!, { threadId: 'thr_test', params: null }, {
-      rpc: { inspect: ({ source }) => source === 'codex' ? detail : snapshot('Shared') },
+      rpc: { inspect: ({ source }) => source === 'codex' ? detail : source === 'window' ? currentContext() : snapshot('Shared') },
     });
     try {
       fireEvent.change(await slot.findByLabelText('Context data source'), { target: { value: 'codex' } });
       assert.equal((slot.getByLabelText('Context data source') as HTMLSelectElement).value, 'codex');
-      assert.ok(slot.getByText('Reading context…'));
+      assert.ok(slot.getByText('Reading saved log…'));
       fireEvent.change(slot.getByLabelText('Context data source'), { target: { value: 'shared' } });
       assert.ok(await slot.findByText('Shared entry', { selector: 'strong' }));
       await act(async () => { release(snapshot('Late detail')); await detail; });
