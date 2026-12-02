@@ -8,9 +8,11 @@ export default function plugin(bb: BbPluginApi) {
   const host = bb.hosts.experimental_client({ contract: hostContract });
   bb.rpc.register(rpcContract, {
     async inspect({ threadId, source }) {
+      // BB renamed summaryOnly to deferContent; each SDK reads its supported field.
+      const timelineQuery = { threadId, summaryOnly: 'true', deferContent: 'true', segmentLimit: '1' } as const;
       const [thread, timeline] = await Promise.all([
         bb.sdk.threads.get({ threadId }),
-        bb.sdk.threads.timeline({ threadId, summaryOnly: 'true', segmentLimit: '1' }),
+        bb.sdk.threads.timeline(timelineQuery),
       ]);
       let breakdown: Breakdown = { entries: [], source: null, compacted: false, notices: [] };
       if (source === 'shared') {
